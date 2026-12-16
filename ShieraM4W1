@@ -1,0 +1,269 @@
+# 1. Scaffold Vite + React + TS and install Tailwind v4 + helpers
+pnpm create vite pricing-page --template react-ts
+cd pricing-page
+pnpm install
+pnpm add clsx tailwind-merge
+pnpm add -D tailwindcss @tailwindcss/vite
+
+# 2. Configure Vite with @tailwindcss/vite
+cat << 'EOF' > vite.config.ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+});
+EOF
+
+# 3. Tailwind v4 entry CSS (no raw CSS)
+echo '@import "tailwindcss";' > src/index.css
+
+# 4. Create folders
+mkdir -p src/lib src/data src/components
+
+# 5. cn() helper (clsx + tailwind-merge)
+cat << 'EOF' > src/lib/cn.ts
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+EOF
+
+# 6. Typed Tier model + 3 tiers in src/data/tiers.ts
+cat << 'EOF' > src/data/tiers.ts
+export interface Tier {
+  id: string;
+  name: string;
+  badge?: string;
+  badgeTone?: 'neutral' | 'accent' | 'success';
+  price: number;
+  description: string;
+  features: string[];
+  cta: string;
+  highlight?: boolean;
+}
+
+export const tiers: Tier[] = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    badge: 'Hobby',
+    badgeTone: 'neutral',
+    price: 0,
+    description: 'Everything you need to test ideas and ship small projects.',
+    features: ['Up to 3 projects', 'Community support', 'Basic analytics'],
+    cta: 'Get started free',
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    badge: 'Most Popular',
+    badgeTone: 'accent',
+    price: 19,
+    description: 'For developers shipping production apps every week.',
+    features: ['Unlimited projects', 'Priority email support', 'Custom domains', 'Team previews'],
+    cta: 'Start Pro trial',
+    highlight: true,
+  },
+  {
+    id: 'team',
+    name: 'Team',
+    badge: 'Best Value',
+    badgeTone: 'success',
+    price: 49,
+    description: 'Built for growing teams collaborating across repositories.',
+    features: ['Everything in Pro', 'SSO & role permissions', 'Audit logs', 'Dedicated Slack channel'],
+    cta: 'Contact sales',
+  },
+];
+EOF
+
+# 7. Badge component with tone union backed by a Record
+cat << 'EOF' > src/components/Badge.tsx
+import type { ReactNode } from 'react';
+import { cn } from '../lib/cn';
+
+export type BadgeTone = 'neutral' | 'accent' | 'success';
+
+const toneClasses: Record<BadgeTone, string> = {
+  neutral: 'bg-slate-800 text-slate-200 ring-slate-700',
+  accent: 'bg-indigo-500/20 text-indigo-300 ring-indigo-500/40',
+  success: 'bg-emerald-500/20 text-emerald-300 ring-emerald-500/40',
+};
+
+interface BadgeProps {
+  tone?: BadgeTone;
+  children: ReactNode;
+  className?: string;
+}
+
+export function Badge({ tone = 'neutral', children, className }: BadgeProps) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
+        toneClasses[tone],
+        className
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+EOF
+
+# 8. Button component built on ComponentProps<'button'> + variant + cn()
+cat << 'EOF' > src/components/Button.tsx
+import type { ComponentProps } from 'react';
+import { cn } from '../lib/cn';
+
+export type ButtonVariant = 'primary' | 'secondary';
+
+const variantClasses: Record<ButtonVariant, string> = {
+  primary: 'bg-indigo-500 text-white hover:bg-indigo-400 focus-visible:outline-indigo-400',
+  secondary: 'bg-slate-800 text-slate-100 hover:bg-slate-700 focus-visible:outline-slate-500',
+};
+
+type ButtonProps = ComponentProps<'button'> & {
+  variant?: ButtonVariant;
+};
+
+export function Button({ variant = 'primary', className, type = 'button', ...props }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={cn(
+        'inline-flex w-full items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
+        variantClasses[variant],
+        className
+      )}
+      {...props}
+    />
+  );
+}
+EOF
+
+# 9. Card component with children + highlight prop
+cat << 'EOF' > src/components/Card.tsx
+import type { ReactNode } from 'react';
+import { cn } from '../lib/cn';
+
+interface CardProps {
+  highlight?: boolean;
+  children: ReactNode;
+  className?: string;
+}
+
+export function Card({ highlight = false, children, className }: CardProps) {
+  return (
+    <div
+      className={cn(
+        'flex flex-col rounded-2xl border p-6 shadow-sm transition-shadow',
+        highlight
+          ? 'border-indigo-500 bg-slate-900 shadow-indigo-500/10 ring-1 ring-indigo-500'
+          : 'border-slate-800 bg-slate-900/70',
+        className
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+EOF
+
+# 10. PricingCard composed from Card, Badge, Button + mapped features
+cat << 'EOF' > src/components/PricingCard.tsx
+import type { Tier } from '../data/tiers';
+import { Badge } from './Badge';
+import { Button } from './Button';
+import { Card } from './Card';
+
+interface PricingCardProps {
+  tier: Tier;
+  onSelect?: (tierId: string) => void;
+}
+
+export function PricingCard({ tier, onSelect }: PricingCardProps) {
+  const priceLabel = tier.price === 0 ? 'Free' : `$${tier.price}`;
+
+  return (
+    <Card highlight={tier.highlight} className="justify-between gap-6">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-white">{tier.name}</h2>
+          {tier.badge && <Badge tone={tier.badgeTone}>{tier.badge}</Badge>}
+        </div>
+
+        <div className="flex items-baseline gap-1">
+          <span className="text-4xl font-bold tracking-tight text-white">{priceLabel}</span>
+          {tier.price > 0 && <span className="text-sm text-slate-400">/month</span>}
+        </div>
+
+        <p className="text-sm text-slate-400">{tier.description}</p>
+
+        <ul className="space-y-2.5 pt-2 text-sm text-slate-200">
+          {tier.features.map((feature) => (
+            <li key={feature} className="flex items-start gap-2">
+              <span className="text-emerald-400" aria-hidden="true">✓</span>
+              <span>{feature}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <Button
+        variant={tier.highlight ? 'primary' : 'secondary'}
+        onClick={() => onSelect?.(tier.id)}
+      >
+        {tier.cta}
+      </Button>
+    </Card>
+  );
+}
+EOF
+
+# 11. PricingPage mapping tiers with key={tier.id} into a responsive grid
+cat << 'EOF' > src/components/PricingPage.tsx
+import { tiers } from '../data/tiers';
+import { PricingCard } from './PricingCard';
+
+export function PricingPage() {
+  return (
+    <main className="min-h-screen bg-slate-950 px-4 py-16 text-slate-100 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl space-y-12">
+        <header className="space-y-3 text-center">
+          <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+            Simple, transparent pricing
+          </h1>
+          <p className="mx-auto max-w-xl text-base text-slate-400">
+            Start free and upgrade when your team needs more power.
+          </p>
+        </header>
+
+        <section className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {tiers.map((tier) => (
+            <PricingCard key={tier.id} tier={tier} />
+          ))}
+        </section>
+      </div>
+    </main>
+  );
+}
+EOF
+
+# 12. Wire App.tsx
+cat << 'EOF' > src/App.tsx
+import { PricingPage } from './components/PricingPage';
+
+export function App() {
+  return <PricingPage />;
+}
+
+export default App;
+EOF
+
+# 13. Verify strict TypeScript & build
+pnpm build
